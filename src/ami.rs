@@ -44,6 +44,17 @@ const UEFI_PASSWORD_NAME: &str = "SETUP001";
 /// firmware's representation for endless retries.
 const GB300_INFINITE_BOOT_RETRY: i64 = 50;
 
+/// GB300 compute trays (Lenovo and Dell) run the same AMI Grace BIOS: enum values are
+/// mostly prefixed with the attribute id, and there is no KCSACP, VMXEN, FBO001,
+/// EndlessBoot or RECV000. Dell's BIOS also lacks the LEM0001 and LEM0003 boot-retry
+/// counts that Lenovo's has.
+fn is_gb300(vendor: Option<RedfishVendor>) -> bool {
+    matches!(
+        vendor,
+        Some(RedfishVendor::LenovoGB300 | RedfishVendor::DellGB300)
+    )
+}
+
 /// Build a lockdown `Status` from the fully-locked / fully-unlocked booleans,
 /// defaulting to `Partial` when the readout is neither.
 fn lockdown_status_from(message: String, is_locked: bool, is_unlocked: bool) -> Status {
@@ -109,7 +120,7 @@ fn compare_boot_order(
         });
     }
 
-    if vendor != Some(RedfishVendor::LenovoGB300) {
+    if !is_gb300(vendor) {
         return diffs;
     }
     let Some(target) = target else {
@@ -135,6 +146,46 @@ fn compare_boot_order(
     diffs
 }
 
+/// The BIOS attributes machine setup sets, per vendor.
+fn machine_setup_attrs(vendor: Option<RedfishVendor>) -> HashMap<String, serde_json::Value> {
+    // The GB300 trays (Grace-based) use a distinct BIOS registry: enum
+    // values are prefixed with the attribute ID (e.g. "PCIS007Enabled"),
+    // there is no Intel VMX knob (VMXEN) or boot-mode selector (FBO001),
+    // and "Infinite Boot" is expressed via the LEM0003 retry count (50 =
+    // endless boot) instead of the "EndlessBoot" attribute.
+    if is_gb300(vendor) {
+        let mut attrs = HashMap::from([
+            ("PCIS007".to_string(), "PCIS007Enabled".into()), // SR-IOV Support
+            ("LEM0001".to_string(), 0.into()),                // PXE retry count
+            ("NWSK000".to_string(), "NWSK000Enabled".into()), // Network Stack
+            ("NWSK001".to_string(), "NWSK001Disabled".into()), // IPv4 PXE Support
+            ("NWSK006".to_string(), "NWSK006Enabled".into()), // IPv4 HTTP Support
+            ("NWSK002".to_string(), "NWSK002Disabled".into()), // IPv6 PXE Support
+            ("NWSK007".to_string(), "NWSK007Disabled".into()), // IPv6 HTTP Support
+            ("LEM0003".to_string(), GB300_INFINITE_BOOT_RETRY.into()), // Infinite Boot
+        ]);
+        // Dell's GB300 BIOS has neither boot-retry count.
+        if vendor == Some(RedfishVendor::DellGB300) {
+            attrs.remove("LEM0001");
+            attrs.remove("LEM0003");
+        }
+        return attrs;
+    }
+
+    HashMap::from([
+        ("VMXEN".to_string(), "Enable".into()), // VMX (Intel Virtualization)
+        ("PCIS007".to_string(), "Enabled".into()), // SR-IOV Support
+        ("LEM0001".to_string(), 3.into()),      // PXE retry count (remove on future FW update)
+        ("NWSK000".to_string(), "Enabled".into()), // Network Stack
+        ("NWSK001".to_string(), "Disabled".into()), // IPv4 PXE Support
+        ("NWSK006".to_string(), "Enabled".into()), // IPv4 HTTP Support
+        ("NWSK002".to_string(), "Disabled".into()), // IPv6 PXE Support
+        ("NWSK007".to_string(), "Disabled".into()), // IPv6 HTTP Support
+        ("FBO001".to_string(), "UEFI".into()),  // Boot Mode Select
+        ("EndlessBoot".to_string(), "Enabled".into()), // Infinite Boot
+    ])
+}
+
 pub struct Bmc {
     s: RedfishStandard,
 }
@@ -152,7 +203,7 @@ impl Bmc {
     /// not COM1, and the hyphen in VT-UTF8 is dropped. So both forms are listed
     /// explicitly per attribute rather than derived via a prefix rule.
     fn serial_console_attrs(&self) -> Vec<(&'static str, &'static str, &'static str)> {
-        let gb300 = self.s.vendor == Some(RedfishVendor::LenovoGB300);
+        let gb300 = is_gb300(self.s.vendor);
         // (key, generic_enabled, gb300_enabled, disabled)
         const ATTRS: &[(&str, &str, &str, &str)] = &[
             ("TER001", "Enabled", "Enabled", "Disabled"), // Console Redirection
@@ -402,11 +453,11 @@ impl Redfish for Bmc {
                 return self.s.client.post(&config_bmc_url, body).await.map(|_| ());
             }
 
-            // LenovoGB300 has neither the OEM ConfigBMC endpoint nor
+            // The GB300 trays have neither the OEM ConfigBMC endpoint nor
             // the generic AMI `KCSACP` BIOS attribute, and its USB enum values
             // are attribute-id prefixed (e.g. "USB000Disabled").
             let hi_enabled = target == Disabled;
-            let bios_attrs = if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
+            let bios_attrs = if is_gb300(self.s.vendor) {
                 let usb = match target {
                     Enabled => "USB000Disabled",
                     Disabled => "USB000Enabled",
@@ -439,7 +490,7 @@ impl Redfish for Bmc {
                 return self.lockdown_status_lenovo_ami().await;
             }
 
-            if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
+            if is_gb300(self.s.vendor) {
                 return self.lockdown_status_gb300().await;
             }
 
@@ -599,7 +650,7 @@ impl Redfish for Bmc {
             // GB300's Grace BIOS registry prefixes the TCG006 enum value with
             // the attribute id ("TCG006TPMClear"); other AMI platforms use the
             // bare "TPM Clear".
-            let clear_value = if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
+            let clear_value = if is_gb300(self.s.vendor) {
                 "TCG006TPMClear"
             } else {
                 "TPM Clear"
@@ -778,7 +829,7 @@ impl Redfish for Bmc {
                 self.change_boot_order(boot_order).await?;
             }
 
-            if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
+            if is_gb300(self.s.vendor) {
                 for option in all_boot_options
                     .iter()
                     .filter(|option| is_target_or_network_boot_option(option, &target_id))
@@ -847,9 +898,9 @@ impl Redfish for Bmc {
         Box::pin(async move {
             // The GB300 Grace BIOS registry has no RECV000 (Reset NVRAM)
             // attribute, so there is no equivalent knob to set.
-            if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
+            if is_gb300(self.s.vendor) {
                 return Err(RedfishError::NotSupported(
-                    "clear_nvram: no RECV000 BIOS attribute on LenovoGB300".to_string(),
+                    "clear_nvram: no RECV000 BIOS attribute on GB300".to_string(),
                 ));
             }
             self.set_bios(HashMap::from([("RECV000".to_string(), "Enabled".into())]))
@@ -859,7 +910,12 @@ impl Redfish for Bmc {
 
     fn enable_infinite_boot<'a>(&'a self) -> crate::RedfishFuture<'a, Result<(), RedfishError>> {
         Box::pin(async move {
-            if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
+            if self.s.vendor == Some(RedfishVendor::DellGB300) {
+                return Err(RedfishError::NotSupported(
+                    "enable_infinite_boot: no LEM0003 BIOS attribute on DellGB300".to_string(),
+                ));
+            }
+            if is_gb300(self.s.vendor) {
                 return self
                     .set_bios(HashMap::from([(
                         "LEM0003".to_string(),
@@ -882,7 +938,7 @@ impl Redfish for Bmc {
             let bios = self.s.bios().await?;
             let url = format!("Systems/{}/Bios", self.s.system_id());
             let attrs = jsonmap::get_object(&bios, "Attributes", &url)?;
-            if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
+            if is_gb300(self.s.vendor) {
                 // LEM0003 may be reported as a JSON number or a numeric string.
                 let Some(value) = attrs.get("LEM0003") else {
                     return Ok(None);
@@ -1017,36 +1073,7 @@ impl Bmc {
 
     /// Get the BIOS attributes for machine setup.
     fn machine_setup_attrs(&self) -> HashMap<String, serde_json::Value> {
-        // The LenovoGB300 (Grace-based) uses a distinct BIOS registry: enum
-        // values are prefixed with the attribute ID (e.g. "PCIS007Enabled"),
-        // there is no Intel VMX knob (VMXEN) or boot-mode selector (FBO001),
-        // and "Infinite Boot" is expressed via the LEM0003 retry count (50 =
-        // endless boot) instead of the "EndlessBoot" attribute.
-        if self.s.vendor == Some(RedfishVendor::LenovoGB300) {
-            return HashMap::from([
-                ("PCIS007".to_string(), "PCIS007Enabled".into()), // SR-IOV Support
-                ("LEM0001".to_string(), 0.into()),                // PXE retry count
-                ("NWSK000".to_string(), "NWSK000Enabled".into()), // Network Stack
-                ("NWSK001".to_string(), "NWSK001Disabled".into()), // IPv4 PXE Support
-                ("NWSK006".to_string(), "NWSK006Enabled".into()), // IPv4 HTTP Support
-                ("NWSK002".to_string(), "NWSK002Disabled".into()), // IPv6 PXE Support
-                ("NWSK007".to_string(), "NWSK007Disabled".into()), // IPv6 HTTP Support
-                ("LEM0003".to_string(), GB300_INFINITE_BOOT_RETRY.into()), // Infinite Boot
-            ]);
-        }
-
-        HashMap::from([
-            ("VMXEN".to_string(), "Enable".into()), // VMX (Intel Virtualization)
-            ("PCIS007".to_string(), "Enabled".into()), // SR-IOV Support
-            ("LEM0001".to_string(), 3.into()),      // PXE retry count (remove on future FW update)
-            ("NWSK000".to_string(), "Enabled".into()), // Network Stack
-            ("NWSK001".to_string(), "Disabled".into()), // IPv4 PXE Support
-            ("NWSK006".to_string(), "Enabled".into()), // IPv4 HTTP Support
-            ("NWSK002".to_string(), "Disabled".into()), // IPv6 PXE Support
-            ("NWSK007".to_string(), "Disabled".into()), // IPv6 HTTP Support
-            ("FBO001".to_string(), "UEFI".into()),  // Boot Mode Select
-            ("EndlessBoot".to_string(), "Enabled".into()), // Infinite Boot
-        ])
+        machine_setup_attrs(self.s.vendor)
     }
 
     /// Check BIOS/BMC attributes against expected values for machine setup status.
@@ -1477,6 +1504,50 @@ mod tests {
     fn ami_update_targets_rejects_unknown_component() {
         let result = ami_update_targets(&ComponentType::Unknown);
         assert!(matches!(result, Err(RedfishError::NotSupported(_))));
+    }
+
+    #[test]
+    fn dell_gb300_machine_setup_skips_the_missing_boot_retry_counts() {
+        let lenovo = machine_setup_attrs(Some(RedfishVendor::LenovoGB300));
+        let dell = machine_setup_attrs(Some(RedfishVendor::DellGB300));
+
+        assert!(!dell.contains_key("LEM0001"));
+        assert!(!dell.contains_key("LEM0003"));
+        // Everything else is the GB300 setup, with its attribute-id prefixed values.
+        let mut expected = lenovo.clone();
+        expected.remove("LEM0001");
+        expected.remove("LEM0003");
+        assert_eq!(dell, expected);
+        assert_eq!(dell["PCIS007"], serde_json::json!("PCIS007Enabled"));
+        assert!(!dell.contains_key("VMXEN"));
+        assert!(!dell.contains_key("EndlessBoot"));
+    }
+
+    #[test]
+    fn dell_gb300_checks_boot_options_like_lenovo_gb300() {
+        let options = boot_options(Some(true), Some(true), Some(true));
+        let order = boot_order(&["Boot0001"]);
+        let dell = compare_boot_order(
+            Some(RedfishVendor::DellGB300),
+            &order,
+            &options,
+            BOOT_INTERFACE_MAC,
+        );
+
+        assert_eq!(dell.len(), 1);
+        assert_diff(
+            &dell[0],
+            "BootOptions/Boot0002/BootOptionEnabled",
+            "false",
+            "true",
+        );
+        assert!(compare_boot_order(
+            Some(RedfishVendor::AMI),
+            &order,
+            &options,
+            BOOT_INTERFACE_MAC
+        )
+        .is_empty());
     }
 
     #[test]

@@ -383,37 +383,21 @@ impl RedfishClientPool {
         s.set_vendor(vendor).await
     }
 
-    /// Keep known Viking systems as AMI; otherwise detect Lenovo GB300.
+    /// Keep known Viking systems as AMI; otherwise detect Lenovo and Dell GB300 trays.
     async fn refine_ami_vendor(s: &RedfishStandard) -> Result<RedfishVendor, RedfishError> {
         if s.system_id() == "DGX" && s.manager_id() == "BMC" {
             return Ok(RedfishVendor::AMI);
         }
 
-        let mut is_lenovo = false;
-        let mut is_gb300 = false;
+        let mut systems = Vec::new();
         for id in s.get_systems().await? {
             let (_, system): (_, ComputerSystem) = s.client.get(&format!("Systems/{id}")).await?;
-            if system
-                .manufacturer
-                .as_deref()
-                .unwrap_or_default()
-                .contains("Lenovo")
-            {
-                is_lenovo = true;
-            }
-            if system
-                .model
-                .as_deref()
-                .unwrap_or_default()
-                .contains("GB300")
-            {
-                is_gb300 = true;
-            }
-            if is_lenovo && is_gb300 {
-                return Ok(RedfishVendor::LenovoGB300);
-            }
+            systems.push((
+                system.manufacturer.unwrap_or_default(),
+                system.model.unwrap_or_default(),
+            ));
         }
-        Ok(RedfishVendor::AMI)
+        Ok(ami_vendor_for_systems(&systems))
     }
 
     /// Creates a Redfish BMC client for a certain endpoint
@@ -1017,6 +1001,23 @@ impl RedfishHttpClient {
 
 /// Order system ids for the Bios probe: preferred host first, then the remaining
 /// members in enumeration order (skipping the preferred id so it is not probed twice).
+/// Tells GB300 compute trays apart from other AMI systems by the manufacturer and model of
+/// each system the BMC lists. A tray lists the host (e.g. "Dell Inc." / "Dell Server XE9712")
+/// and the GPU board (e.g. "NVIDIA" / "GB300 1CPU:2GPU Board PC") as separate systems.
+fn ami_vendor_for_systems(systems: &[(String, String)]) -> RedfishVendor {
+    let any_manufacturer = |name: &str| systems.iter().any(|(m, _)| m.contains(name));
+    if !systems.iter().any(|(_, model)| model.contains("GB300")) {
+        return RedfishVendor::AMI;
+    }
+    if any_manufacturer("Lenovo") {
+        RedfishVendor::LenovoGB300
+    } else if any_manufacturer("Dell") {
+        RedfishVendor::DellGB300
+    } else {
+        RedfishVendor::AMI
+    }
+}
+
 fn system_ids_for_bios_probe<'a>(
     preferred: &'a str,
     systems: &'a [String],
@@ -1083,6 +1084,42 @@ fn redact_sensitive_fields(body: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn systems(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(manufacturer, model)| (manufacturer.to_string(), model.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn ami_vendor_detects_dell_gb300_tray() {
+        // As a Dell XE9712 compute tray's BMC lists them.
+        let tray = systems(&[
+            ("NVIDIA", "GB300 1CPU:2GPU Board PC"),
+            ("Dell Inc.", "Dell Server XE9712"),
+        ]);
+        assert_eq!(ami_vendor_for_systems(&tray), RedfishVendor::DellGB300);
+    }
+
+    #[test]
+    fn ami_vendor_detects_lenovo_gb300_tray() {
+        let tray = systems(&[("Lenovo", "ThinkSystem SR680a V4"), ("NVIDIA", "GB300")]);
+        assert_eq!(ami_vendor_for_systems(&tray), RedfishVendor::LenovoGB300);
+    }
+
+    #[test]
+    fn ami_vendor_keeps_other_systems_generic() {
+        // A Dell or Lenovo AMI system without a GB300, and a GB300 of another manufacturer.
+        for tray in [
+            systems(&[("Dell Inc.", "PowerEdge XE8712")]),
+            systems(&[("Lenovo", "ThinkSystem SR650 V4")]),
+            systems(&[("NVIDIA", "GB300 1CPU:2GPU Board PC"), ("Acme", "Tray")]),
+            systems(&[]),
+        ] {
+            assert_eq!(ami_vendor_for_systems(&tray), RedfishVendor::AMI);
+        }
+    }
 
     #[test]
     fn test_truncate() {
