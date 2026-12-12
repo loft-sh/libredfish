@@ -172,6 +172,7 @@ impl Redfish for RedfishStandard {
                     RedfishVendor::AMI
                         | RedfishVendor::LenovoAMI
                         | RedfishVendor::LenovoGB300
+                        | RedfishVendor::DellGB300
                         | RedfishVendor::GigaComputingAMI
                 )
             ) {
@@ -1482,7 +1483,9 @@ impl RedfishStandard {
             RedfishVendor::Hpe => Ok(Box::new(crate::hpe::Bmc::new(self.clone())?)),
             RedfishVendor::Lenovo => Ok(Box::new(crate::lenovo::Bmc::new(self.clone())?)),
             RedfishVendor::LenovoAMI => Ok(Box::new(crate::ami::Bmc::new(self.clone())?)),
-            RedfishVendor::LenovoGB300 => Ok(Box::new(crate::ami::Bmc::new(self.clone())?)),
+            RedfishVendor::LenovoGB300 | RedfishVendor::DellGB300 => {
+                Ok(Box::new(crate::ami::Bmc::new(self.clone())?))
+            }
             RedfishVendor::GigaComputingAMI => {
                 Ok(Box::new(crate::giga_computing_ami::Bmc::new(self.clone())?))
             }
@@ -1923,6 +1926,7 @@ impl RedfishStandard {
                 RedfishVendor::AMI
                     | RedfishVendor::LenovoAMI
                     | RedfishVendor::LenovoGB300
+                    | RedfishVendor::DellGB300
                     | RedfishVendor::GigaComputingAMI
             )
         ) {

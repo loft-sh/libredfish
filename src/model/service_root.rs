@@ -64,6 +64,7 @@ pub enum RedfishVendor {
     Lenovo,
     LenovoAMI,
     LenovoGB300,
+    DellGB300, // Dell GB300 compute tray (XE9712): AMI BMC, the same Grace BIOS registry as LenovoGB300
     GigaComputingAMI,
     Dell,
     NvidiaDpu,
