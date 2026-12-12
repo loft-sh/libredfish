@@ -186,11 +186,45 @@ fn machine_setup_attrs(vendor: Option<RedfishVendor>) -> HashMap<String, serde_j
     ])
 }
 
+/// The PATCH bodies a write of `attrs` to the pending BIOS settings (`Bios/SD`) is sent as.
+///
+/// Dell's GB300 BMC refuses the serial console write, which sets both TER001 and TER010 to
+/// "Enabled", with `Base.1.20.PropertyDuplicate` ("The property TER001 was duplicated in the
+/// request"), yet accepts each of those attributes in a PATCH of its own. So on a Dell GB300
+/// every attribute goes in a PATCH of its own, in name order. Every other vendor gets one PATCH.
+fn bios_sd_patches<V>(
+    vendor: Option<RedfishVendor>,
+    attrs: HashMap<String, V>,
+) -> Vec<HashMap<String, V>> {
+    if vendor != Some(RedfishVendor::DellGB300) {
+        return vec![attrs];
+    }
+    let mut attrs: Vec<(String, V)> = attrs.into_iter().collect();
+    attrs.sort_by(|(a, _), (b, _)| a.cmp(b));
+    attrs
+        .into_iter()
+        .map(|(name, value)| HashMap::from([(name, value)]))
+        .collect()
+}
+
 pub struct Bmc {
     s: RedfishStandard,
 }
 
 impl Bmc {
+    /// Writes `attrs` to the pending BIOS settings (`Bios/SD`), split as `bios_sd_patches` says.
+    async fn patch_bios_sd<V>(&self, attrs: HashMap<String, V>) -> Result<(), RedfishError>
+    where
+        V: serde::Serialize + std::fmt::Debug,
+    {
+        let url = format!("Systems/{}/Bios/SD", self.s.system_id());
+        for attrs in bios_sd_patches(self.s.vendor, attrs) {
+            let body = HashMap::from([("Attributes", attrs)]);
+            self.s.client.patch_with_if_match(&url, body).await?;
+        }
+        Ok(())
+    }
+
     pub fn new(s: RedfishStandard) -> Result<Bmc, RedfishError> {
         Ok(Bmc { s })
     }
@@ -733,11 +767,7 @@ impl Redfish for Bmc {
         &'a self,
         values: HashMap<String, serde_json::Value>,
     ) -> crate::RedfishFuture<'a, Result<(), RedfishError>> {
-        Box::pin(async move {
-            let url = format!("Systems/{}/Bios/SD", self.s.system_id());
-            let body = HashMap::from([("Attributes", values)]);
-            self.s.client.patch_with_if_match(&url, body).await
-        })
+        Box::pin(async move { self.patch_bios_sd(values).await })
     }
 
     fn reset_bios<'a>(&'a self) -> crate::RedfishFuture<'a, Result<(), RedfishError>> {
@@ -771,8 +801,7 @@ impl Redfish for Bmc {
                 return Ok(());
             }
 
-            let body = HashMap::from([("Attributes", reset_attrs)]);
-            self.s.client.patch_with_if_match(&pending_url, body).await
+            self.patch_bios_sd(reset_attrs).await
         })
     }
 
@@ -1592,5 +1621,48 @@ mod tests {
     #[test]
     fn extract_task_id_returns_none_when_absent() {
         assert_eq!(extract_ami_task_id(None, "{}"), None);
+    }
+
+    fn serial_console_write() -> HashMap<String, serde_json::Value> {
+        HashMap::from([
+            ("TER010".to_string(), "Enabled".into()),
+            ("TER012".to_string(), "TER012VT100Plus".into()),
+            ("TER001".to_string(), "Enabled".into()),
+        ])
+    }
+
+    #[test]
+    fn dell_gb300_writes_each_bios_attribute_in_a_patch_of_its_own() {
+        let patches = bios_sd_patches(Some(RedfishVendor::DellGB300), serial_console_write());
+
+        assert_eq!(
+            patches,
+            vec![
+                HashMap::from([("TER001".to_string(), "Enabled".into())]),
+                HashMap::from([("TER010".to_string(), "Enabled".into())]),
+                HashMap::from([("TER012".to_string(), "TER012VT100Plus".into())]),
+            ]
+        );
+        assert!(bios_sd_patches::<serde_json::Value>(
+            Some(RedfishVendor::DellGB300),
+            HashMap::new()
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn other_vendors_write_bios_attributes_in_one_patch() {
+        for vendor in [
+            None,
+            Some(RedfishVendor::AMI),
+            Some(RedfishVendor::LenovoAMI),
+            Some(RedfishVendor::LenovoGB300),
+        ] {
+            assert_eq!(
+                bios_sd_patches(vendor, serial_console_write()),
+                vec![serial_console_write()],
+                "{vendor:?}"
+            );
+        }
     }
 }
