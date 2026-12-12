@@ -1,0 +1,142 @@
+{
+  "@odata.context": "/redfish/v1/$metadata#Manager.Manager",
+  "@odata.etag": "\"1234567890\"",
+  "@odata.id": "/redfish/v1/Managers/BMC_0",
+  "@odata.type": "#Manager.v1_20_0.Manager",
+  "Actions": {
+    "#Manager.Reset": {
+      "@Redfish.ActionInfo": "/redfish/v1/Managers/BMC_0/ResetActionInfo",
+      "@Redfish.OperationApplyTimeSupport": {
+        "@odata.type": "#Settings.v1_4_0.OperationApplyTimeSupport",
+        "MaintenanceWindowDurationInSeconds": 600,
+        "MaintenanceWindowResource": {
+          "@odata.id": "/redfish/v1/Managers/BMC_0"
+        },
+        "SupportedValues": [
+          "Immediate",
+          "AtMaintenanceWindowStart"
+        ]
+      },
+      "target": "/redfish/v1/Managers/BMC_0/Actions/Manager.Reset"
+    },
+    "#Manager.ResetToDefaults": {
+      "@Redfish.ActionInfo": "/redfish/v1/Managers/BMC_0/ResetToDefaultsActionInfo",
+      "target": "/redfish/v1/Managers/BMC_0/Actions/Manager.ResetToDefaults"
+    },
+    "Oem": {
+      "#AMIManager.BackupConfig": {
+        "@Redfish.ActionInfo": "/redfish/v1/Managers/BMC_0/Oem/BackupConfigActionInfo",
+        "target": "/redfish/v1/Managers/BMC_0/Actions/Oem/AMIManager.BackupConfig"
+      },
+      "#AMIManager.RestoreConfig": {
+        "@Redfish.ActionInfo": "/redfish/v1/Managers/BMC_0/Oem/RestoreConfigActionInfo",
+        "target": "/redfish/v1/Managers/BMC_0/Actions/Oem/AMIManager.RestoreConfig"
+      },
+      "#AMIVirtualMedia.ConfigureCDInstance": {
+        "@Redfish.ActionInfo": "/redfish/v1/Managers/BMC_0/Oem/ConfigureCDInstanceActionInfo",
+        "target": "/redfish/v1/Managers/BMC_0/Actions/Oem/AMIVirtualMedia.ConfigureCDInstance"
+      },
+      "#AMIVirtualMedia.EnableRMedia": {
+        "@Redfish.ActionInfo": "/redfish/v1/Managers/BMC_0/Oem/EnableRMediaActionInfo",
+        "target": "/redfish/v1/Managers/BMC_0/Actions/Oem/AMIVirtualMedia.EnableRMedia"
+      },
+      "#PcieSwitch.FwUpdateEnable": {
+        "@Redfish.ActionInfo": "/redfish/v1/Managers/BMC_0/Oem/Dell/PcieSwitch.FwUpdateEnableActionInfo",
+        "target": "/redfish/v1/Managers/BMC_0/Actions/Oem/Dell/PcieSwitch.FwUpdateEnable"
+      }
+    }
+  },
+  "Certificates": {
+    "@odata.id": "/redfish/v1/Managers/BMC_0/Certificates"
+  },
+  "CommandShell": {
+    "ConnectTypesSupported": [
+      "IPMI",
+      "SSH"
+    ],
+    "MaxConcurrentSessions": 36,
+    "ServiceEnabled": true
+  },
+  "DateTime": "2026-12-12T15:30:13-05:00",
+  "DateTimeLocalOffset": "-05:00",
+  "Description": "BMC",
+  "EthernetInterfaces": {
+    "@odata.id": "/redfish/v1/Managers/BMC_0/EthernetInterfaces"
+  },
+  "FirmwareVersion": "26.09.17001520",
+  "GraphicalConsole": {
+    "ConnectTypesSupported": [
+      "KVMIP"
+    ],
+    "MaxConcurrentSessions": 4,
+    "ServiceEnabled": true
+  },
+  "HostInterfaces": {
+    "@odata.id": "/redfish/v1/Managers/BMC_0/HostInterfaces"
+  },
+  "Id": "BMC_0",
+  "LastResetTime": "2026-12-12T10:53:35-05:00",
+  "Links": {
+    "ManagerInChassis": {
+      "@odata.id": "/redfish/v1/Chassis/Chassis_0"
+    }
+  },
+  "LogServices": {
+    "@odata.id": "/redfish/v1/Managers/BMC_0/LogServices"
+  },
+  "ManagerDiagnosticData": {
+    "@odata.id": "/redfish/v1/Managers/BMC_0/ManagerDiagnosticData"
+  },
+  "ManagerType": "BMC",
+  "Model": "5145703",
+  "Name": "Manager",
+  "NetworkProtocol": {
+    "@odata.id": "/redfish/v1/Managers/BMC_0/NetworkProtocol"
+  },
+  "Oem": {
+    "Ami": {
+      "@odata.type": "#AMIManager.v1_0_0.AMIManager",
+      "ManagerServiceInfo": {
+        "CommandShellServiceInfo": {
+          "IPMI": {
+            "MaxConcurrentSessions": 36
+          }
+        },
+        "Links": {
+          "NetworkProtocol": {
+            "@odata.id": "/redfish/v1/Managers/BMC_0/NetworkProtocol"
+          }
+        }
+      },
+      "VirtualMedia": {
+        "CDInstances": 4,
+        "HDInstances": 4,
+        "RMediaStatus": "Disabled",
+        "RemoteKVMCDInstances": 4,
+        "RemoteKVMHDInstances": 4
+      }
+    },
+    "Dell": {
+      "PcieSwitch.FwUpdateEnable": true
+    }
+  },
+  "PowerState": "On",
+  "Redundancy@odata.count": 0,
+  "SerialConsole": {
+    "ConnectTypesSupported": [
+      "IPMI"
+    ],
+    "MaxConcurrentSessions": 4,
+    "ServiceEnabled": true
+  },
+  "ServiceEntryPointUUID": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  "ServiceIdentification": "ABC1234",
+  "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+  },
+  "UUID": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  "VirtualMedia": {
+    "@odata.id": "/redfish/v1/Managers/BMC_0/VirtualMedia"
+  }
+}

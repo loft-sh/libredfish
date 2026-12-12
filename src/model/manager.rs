@@ -136,7 +136,7 @@ mod test {
         let m: super::Manager = serde_json::from_str(test_data2).unwrap();
         assert!(m.oem.is_some());
         let oem = m.oem.unwrap();
-        assert!(oem.dell.is_some());
+        assert!(oem.dell.is_some_and(|dell| dell.dell_idrac_card.is_some()));
         assert!(oem.lenovo.is_none());
         // Verify DateTime field is parsed correctly
         assert!(m.date_time.is_some());
@@ -144,6 +144,19 @@ mod test {
         assert_eq!(dt.year(), 2022);
         assert_eq!(dt.month(), 11);
         assert_eq!(dt.day(), 30);
+    }
+
+    #[test]
+    fn test_manager_parser_ami_dell_gb300() {
+        // The AMI BMC of a Dell GB300 compute tray (XE9712) answers with a Dell OEM block that
+        // has no DelliDRACCard.
+        let test_data = include_str!("testdata/manager_ami_dell_gb300.json");
+        let m: super::Manager = serde_json::from_str(test_data).unwrap();
+        let oem = m.oem.unwrap();
+        assert!(oem.dell.is_some_and(|dell| dell.dell_idrac_card.is_none()));
+        assert!(oem.lenovo.is_none());
+        let dt = m.date_time.unwrap();
+        assert_eq!((dt.year(), dt.month(), dt.day()), (2026, 12, 12));
     }
 
     #[test]

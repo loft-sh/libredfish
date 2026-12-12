@@ -81,8 +81,10 @@ pub struct IDracCard {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "PascalCase")]
 pub struct Manager {
+    /// Only an iDRAC has it. The AMI BMC of a Dell GB300 compute tray (XE9712) also answers
+    /// with a Dell OEM block, which holds other settings.
     #[serde(rename = "DelliDRACCard")]
-    pub dell_idrac_card: IDracCard,
+    pub dell_idrac_card: Option<IDracCard>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
