@@ -1,0 +1,15 @@
+diff --git a/src/supermicro.rs b/src/supermicro.rs
+index 0d0bf2ce..a250083b 100644
+--- a/src/supermicro.rs
++++ b/src/supermicro.rs
+@@ -853,9 +853,7 @@ impl Bmc {
+ 
+         let bios = self.s.bios().await?;
+         let bios_attrs = bios_attributes(&bios, self.s.system_id())?;
+-        let expected_attrs = self
+-            .s
+-            .expected_bios_values(Self::machine_setup_attrs(bios_attrs)?);
++        let expected_attrs = Self::machine_setup_attrs(bios_attrs)?;
+         for (key, expected) in expected_attrs {
+             let Some(actual) = bios_attrs.get(&key) else {
+                 diffs.push(MachineSetupDiff {

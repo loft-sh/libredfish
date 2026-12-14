@@ -28,7 +28,7 @@ use serde_json::Value;
 use tokio::fs::File;
 
 use crate::{
-    bios_profile, jsonmap,
+    jsonmap,
     model::{
         boot::BootOverride,
         chassis::NetworkAdapter,
@@ -237,18 +237,36 @@ impl Redfish for Bmc {
             let nic_slot = self.nic_slot_for(boot_interface).await?;
 
             // dell idrac requires applying all bios settings at once.
-            let url = format!("Systems/{}/Bios", self.s.system_id());
-            let bios = self.s.bios().await?;
-            let current_attrs = jsonmap::get_object(&bios, "Attributes", &url)?;
-            let machine_settings = self.machine_setup_attrs(current_attrs, &nic_slot)?;
-            let set_machine_attrs = dell::GenericSetBiosAttrs {
+            let machine_settings = self.machine_setup_attrs(&nic_slot).await?;
+            let set_machine_attrs = dell::SetBiosAttrs {
                 redfish_settings_apply_time: apply_time,
-                attributes: bios_profile::setup_values(
-                    current_attrs,
-                    bios_values(&machine_settings)?,
-                    &self.s.bios_profile_values(bios_profiles, selected_profile),
-                ),
+                attributes: machine_settings,
             };
+            // Convert to a more generic HashMap to allow merging with the extra BIOS values
+            let as_json = serde_json::to_string(&set_machine_attrs).map_err(|e| {
+                RedfishError::GenericError {
+                    error: { e.to_string() },
+                }
+            })?;
+            let mut set_machine_attrs: HashMap<String, serde_json::Value> =
+                serde_json::from_str(as_json.as_str()).map_err(|e| RedfishError::GenericError {
+                    error: { e.to_string() },
+                })?;
+            if let Some(dell) = bios_profiles.get(&RedfishVendor::Dell) {
+                let model = crate::model_coerce(
+                    self.get_system()
+                        .await?
+                        .model
+                        .unwrap_or("".to_string())
+                        .as_str(),
+                );
+                if let Some(all_extra_values) = dell.get(&model) {
+                    if let Some(extra_values) = all_extra_values.get(&selected_profile) {
+                        tracing::debug!("Setting extra BIOS values: {extra_values:?}");
+                        set_machine_attrs.extend(extra_values.clone());
+                    }
+                }
+            }
 
             let url = format!("Systems/{}/Bios/Settings/", self.s.system_id());
             let bios_job_id = self
@@ -1009,14 +1027,6 @@ impl Redfish for Bmc {
     }
 }
 
-fn bios_values(attrs: &dell::MachineBiosAttrs) -> Result<HashMap<String, Value>, RedfishError> {
-    serde_json::to_value(attrs)
-        .and_then(serde_json::from_value)
-        .map_err(|e| RedfishError::GenericError {
-            error: e.to_string(),
-        })
-}
-
 impl Bmc {
     pub fn new(s: RedfishStandard) -> Result<Bmc, RedfishError> {
         Ok(Bmc { s })
@@ -1029,16 +1039,12 @@ impl Bmc {
     ) -> Result<Vec<MachineSetupDiff>, RedfishError> {
         let mut diffs = vec![];
 
-        let url = format!("Systems/{}/Bios", self.s.system_id());
-        let bios = self.s.bios().await?;
-        let bios = jsonmap::get_object(&bios, "Attributes", &url)?;
+        let bios = self.s.bios_attributes().await?;
         let nic_slot = self.nic_slot_for(boot_interface).await?;
 
-        let mut expected_attrs = self.machine_setup_attrs(bios, &nic_slot)?;
+        let mut expected_attrs = self.machine_setup_attrs(&nic_slot).await?;
 
-        if expected_attrs.tpm2_hierarchy == dell::Tpm2HierarchySettings::Clear {
-            expected_attrs.tpm2_hierarchy = dell::Tpm2HierarchySettings::Enabled;
-        }
+        expected_attrs.tpm2_hierarchy = dell::Tpm2HierarchySettings::Enabled;
 
         macro_rules! diff {
             ($key:literal, $exp:expr, $act:ty) => {
@@ -1760,11 +1766,12 @@ impl Bmc {
         }
     }
 
-    fn machine_setup_attrs(
+    async fn machine_setup_attrs(
         &self,
-        curr_bios_attributes: &serde_json::Map<String, Value>,
         nic_slot: &str,
     ) -> Result<dell::MachineBiosAttrs, RedfishError> {
+        let curr_bios_attributes = self.s.bios_attributes().await?;
+
         let boot_seq_retry = curr_bios_attributes
             .get("BootSeqRetry")
             .is_some()
@@ -1806,7 +1813,7 @@ impl Bmc {
             )
         };
 
-        let attrs = dell::MachineBiosAttrs {
+        Ok(dell::MachineBiosAttrs {
             boot_seq_retry,
             in_band_manageability_interface: EnabledDisabled::Disabled,
             uefi_variable_access: dell::UefiVariableAccessSettings::Standard,
@@ -1828,10 +1835,6 @@ impl Bmc {
             // We used to use this to disable all boot options other than the PXE boot option we wanted
             // We found that it can cause the boot disk option to be disabled in the termination flow.
             set_boot_order_dis: String::new(),
-        };
-        let expected = Value::from_iter(self.s.expected_bios_values(bios_values(&attrs)?));
-        dell::MachineBiosAttrs::deserialize(&expected).map_err(|e| RedfishError::GenericError {
-            error: format!("BIOS profile sets a value the Dell setup check cannot read: {e}"),
         })
     }
 

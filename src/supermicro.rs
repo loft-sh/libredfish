@@ -27,7 +27,6 @@ use serde::Serialize;
 use tokio::fs::File;
 
 use crate::{
-    bios_profile,
     model::{
         boot::{self, BootOverride, BootSourceOverrideEnabled, BootSourceOverrideMode},
         chassis::Chassis,
@@ -311,11 +310,11 @@ impl Redfish for Bmc {
     fn machine_setup<'a>(
         &'a self,
         _boot_interface: Option<crate::BootInterfaceRef<'a>>,
-        bios_profiles: &'a HashMap<
+        _bios_profiles: &'a HashMap<
             RedfishVendor,
             HashMap<String, HashMap<BiosProfileType, HashMap<String, serde_json::Value>>>,
         >,
-        selected_profile: BiosProfileType,
+        _selected_profile: BiosProfileType,
         _oem_manager_profiles: &'a HashMap<
             RedfishVendor,
             HashMap<String, HashMap<BiosProfileType, HashMap<String, serde_json::Value>>>,
@@ -325,10 +324,8 @@ impl Redfish for Bmc {
             self.setup_serial_console().await?;
 
             let bios = self.s.bios().await?;
-            let attrs = self.changed_machine_setup_attrs(
-                bios_attributes(&bios, self.s.system_id())?,
-                &self.s.bios_profile_values(bios_profiles, selected_profile),
-            )?;
+            let attrs =
+                Self::changed_machine_setup_attrs(bios_attributes(&bios, self.s.system_id())?)?;
             if attrs.is_empty() {
                 return Ok(None);
             }
@@ -853,9 +850,7 @@ impl Bmc {
 
         let bios = self.s.bios().await?;
         let bios_attrs = bios_attributes(&bios, self.s.system_id())?;
-        let expected_attrs = self
-            .s
-            .expected_bios_values(Self::machine_setup_attrs(bios_attrs)?);
+        let expected_attrs = Self::machine_setup_attrs(bios_attrs)?;
         for (key, expected) in expected_attrs {
             let Some(actual) = bios_attrs.get(&key) else {
                 diffs.push(MachineSetupDiff {
@@ -1003,17 +998,11 @@ impl Bmc {
     }
 
     fn changed_machine_setup_attrs(
-        &self,
         current_attrs: &serde_json::Map<String, serde_json::Value>,
-        site_values: &HashMap<String, serde_json::Value>,
     ) -> Result<HashMap<String, serde_json::Value>, RedfishError> {
-        let expected = self
-            .s
-            .expected_bios_values(Self::machine_setup_attrs(current_attrs)?);
-        let values = bios_profile::setup_values(current_attrs, expected, site_values);
-        Ok(values
+        Ok(Self::machine_setup_attrs(current_attrs)?
             .into_iter()
-            .filter(|(key, value)| current_attrs.get(key) != Some(value))
+            .filter(|(key, expected)| current_attrs.get(key) != Some(expected))
             .collect())
     }
 
@@ -1483,19 +1472,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn bmc_with_profile(
-        model: &str,
-        site_values: serde_json::Value,
-    ) -> (Bmc, HashMap<String, serde_json::Value>) {
-        let (s, site_values) = bios_profile::tests::client_with_profile(
-            RedfishVendor::Supermicro,
-            Some("SYS-821GE-TNHR"),
-            model,
-            site_values,
-        );
-        (Bmc::new(s).unwrap(), site_values)
-    }
-
     fn boot_option(reference: &str, display_name: &str) -> BootOption {
         BootOption {
             odata: Default::default(),
@@ -1690,13 +1666,9 @@ mod tests {
             "SecurityDeviceSupport": "Enabled",
             "TXTSupport": "Disabled"
         });
-        let (bmc, _) = bmc_with_profile("SYS-821GE-TNHR", json!({}));
-        let changed = bmc
-            .changed_machine_setup_attrs(
-                attrs.as_object().expect("BIOS attributes object"),
-                &HashMap::new(),
-            )
-            .expect("valid BIOS attributes");
+        let changed =
+            Bmc::changed_machine_setup_attrs(attrs.as_object().expect("BIOS attributes object"))
+                .expect("valid BIOS attributes");
 
         assert_eq!(
             changed,
@@ -1817,80 +1789,11 @@ mod tests {
                 expected.iter().all(|(name, _)| name != key),
                 "{case}: Retry Boot must not be required"
             );
-            let (bmc, _) = bmc_with_profile("SYS-821GE-TNHR", json!({}));
-            let changed = bmc
-                .changed_machine_setup_attrs(&attrs, &HashMap::new())
-                .unwrap();
+            let changed = Bmc::changed_machine_setup_attrs(&attrs).unwrap();
             assert!(
                 !changed.contains_key(key),
                 "{case}: Retry Boot must not be written"
             );
-        }
-    }
-
-    #[test]
-    fn machine_setup_keeps_a_site_value_the_server_already_has() {
-        let attrs = json!({"QuietBoot": true, "SecurityDeviceSupport": "Enabled"});
-        let (bmc, site_values) = bmc_with_profile("SYS-821GE-TNHR", json!({"QuietBoot": true}));
-
-        let changed = bmc
-            .changed_machine_setup_attrs(attrs.as_object().unwrap(), &site_values)
-            .unwrap();
-
-        assert_eq!(changed, HashMap::new());
-    }
-
-    #[test]
-    fn machine_setup_ignores_the_profile_of_another_model() {
-        let attrs = json!({"QuietBoot": true, "SecurityDeviceSupport": "Enabled"});
-        let (bmc, site_values) = bmc_with_profile("SYS-221GE-NR", json!({"QuietBoot": true}));
-
-        let changed = bmc
-            .changed_machine_setup_attrs(attrs.as_object().unwrap(), &site_values)
-            .unwrap();
-
-        assert_eq!(
-            changed,
-            HashMap::from([("QuietBoot".to_string(), json!(false))])
-        );
-    }
-
-    #[test]
-    fn setup_check_accepts_what_machine_setup_wrote() {
-        let attrs = json!({
-            "NUMA_003B": "Enabled",
-            "QuietBoot_002D": false,
-            "SecurityDeviceSupport_005A": "Enabled",
-            "TXTSupport_0062": "Enabled",
-        });
-        let site_values = json!({"NUMA": "Disabled", "QuietBoot": true, "TXTSupport": "Disabled"});
-        let (bmc, site_values) = bmc_with_profile("SYS-821GE-TNHR", site_values);
-        let (bmc_without_profile, _) = bmc_with_profile("SYS-821GE-TNHR", json!({}));
-
-        for (case, bmc, quiet_boot, txt_support) in [
-            ("check knows the site's values", bmc, true, "Disabled"),
-            (
-                "check knows only the driver's",
-                bmc_without_profile,
-                false,
-                "Enabled",
-            ),
-        ] {
-            let mut attrs = attrs.as_object().unwrap().clone();
-            let changed = bmc
-                .changed_machine_setup_attrs(&attrs, &site_values)
-                .unwrap();
-            attrs.extend(changed);
-
-            assert_eq!(attrs["NUMA_003B"], "Disabled", "{case}");
-            assert_eq!(attrs["QuietBoot_002D"], quiet_boot, "{case}");
-            assert_eq!(attrs["TXTSupport_0062"], txt_support, "{case}");
-            let expected = bmc
-                .s
-                .expected_bios_values(Bmc::machine_setup_attrs(&attrs).unwrap());
-            for (key, value) in expected {
-                assert_eq!(attrs[&key], value, "{case}: {key}");
-            }
         }
     }
 

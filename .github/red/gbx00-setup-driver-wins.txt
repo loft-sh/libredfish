@@ -1,0 +1,2 @@
+nvidia_gbx00::tests::machine_setup_prefers_site_values
+test_nvidia_gb200_bios_profile

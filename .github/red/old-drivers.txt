@@ -1,0 +1,3 @@
+test_dell_bios_profile
+test_supermicro_bios_profile
+test_nvidia_gb200_bios_profile

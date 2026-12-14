@@ -1,0 +1,15 @@
+diff --git a/src/supermicro.rs b/src/supermicro.rs
+index 0d0bf2ce..53cefe0b 100644
+--- a/src/supermicro.rs
++++ b/src/supermicro.rs
+@@ -1007,9 +1007,7 @@ impl Bmc {
+         current_attrs: &serde_json::Map<String, serde_json::Value>,
+         site_values: &HashMap<String, serde_json::Value>,
+     ) -> Result<HashMap<String, serde_json::Value>, RedfishError> {
+-        let expected = self
+-            .s
+-            .expected_bios_values(Self::machine_setup_attrs(current_attrs)?);
++        let expected = Self::machine_setup_attrs(current_attrs)?;
+         let values = bios_profile::setup_values(current_attrs, expected, site_values);
+         Ok(values
+             .into_iter()

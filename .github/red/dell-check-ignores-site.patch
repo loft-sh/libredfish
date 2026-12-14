@@ -1,0 +1,12 @@
+diff --git a/src/dell.rs b/src/dell.rs
+index 27b374d5..3d7f9420 100644
+--- a/src/dell.rs
++++ b/src/dell.rs
+@@ -1036,6 +1036,7 @@ impl Bmc {
+ 
+         let mut expected_attrs = self.machine_setup_attrs(bios, &nic_slot)?;
+ 
++        expected_attrs.sriov_global_enable = EnabledDisabled::Enabled;
+         if expected_attrs.tpm2_hierarchy == dell::Tpm2HierarchySettings::Clear {
+             expected_attrs.tpm2_hierarchy = dell::Tpm2HierarchySettings::Enabled;
+         }

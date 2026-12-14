@@ -1,0 +1,13 @@
+diff --git a/src/nvidia_gbx00.rs b/src/nvidia_gbx00.rs
+index c38eb799..e2c72eef 100644
+--- a/src/nvidia_gbx00.rs
++++ b/src/nvidia_gbx00.rs
+@@ -1161,7 +1161,7 @@ impl Bmc {
+             }
+         }
+ 
+-        self.s.expected_bios_values(bios_attrs)
++        bios_attrs
+     }
+ 
+     // get_embedded_uefi_shell_status returns the current status of the EmbeddedUefiShell BIOS attribute.

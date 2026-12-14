@@ -1,0 +1,3 @@
+supermicro::tests::machine_setup_keeps_a_site_value_the_server_already_has
+supermicro::tests::setup_check_accepts_what_machine_setup_wrote
+test_supermicro_bios_profile

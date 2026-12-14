@@ -1,0 +1,13 @@
+diff --git a/src/nvidia_gbx00.rs b/src/nvidia_gbx00.rs
+index c38eb799..120e2379 100644
+--- a/src/nvidia_gbx00.rs
++++ b/src/nvidia_gbx00.rs
+@@ -1013,7 +1013,7 @@ impl Bmc {
+         let bios = self.s.bios().await?;
+         let bios_attrs = jsonmap::get_object(&bios, "Attributes", &url)?;
+         let is_supermicro_gb300 = self.is_supermicro_gb300().await?;
+-        let expected_attrs = self.machine_setup_attrs(bios_attrs, is_supermicro_gb300);
++        let expected_attrs = machine_setup_bios_attrs(is_supermicro_gb300);
+         for (key, expected) in expected_attrs {
+             let Some(actual) = bios_attrs.get(&key) else {
+                 diffs.push(MachineSetupDiff {

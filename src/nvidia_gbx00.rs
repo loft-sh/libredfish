@@ -37,7 +37,7 @@ use crate::model::task::Task;
 use crate::model::thermal::Fan;
 use crate::model::update_service::ComponentType;
 use crate::{
-    bios_profile, jsonmap,
+    jsonmap,
     model::{
         boot::{BootOverride, BootSourceOverrideEnabled, BootSourceOverrideTarget},
         power::{Power, PowerSupply, Voltages},
@@ -500,11 +500,11 @@ impl Redfish for Bmc {
     fn machine_setup<'a>(
         &'a self,
         _boot_interface: Option<crate::BootInterfaceRef<'a>>,
-        bios_profiles: &'a HashMap<
+        _bios_profiles: &'a HashMap<
             RedfishVendor,
             HashMap<String, HashMap<BiosProfileType, HashMap<String, serde_json::Value>>>,
         >,
-        selected_profile: BiosProfileType,
+        _selected_profile: BiosProfileType,
         _oem_manager_profiles: &'a HashMap<
             RedfishVendor,
             HashMap<String, HashMap<BiosProfileType, HashMap<String, serde_json::Value>>>,
@@ -519,14 +519,9 @@ impl Redfish for Bmc {
                 self.disable_secure_boot().await?;
             }
 
-            let url = format!("Systems/{}/Bios", self.s.system_id());
-            let bios = self.s.bios().await?;
-            let current_attrs = jsonmap::get_object(&bios, "Attributes", &url)?;
-            let attrs = bios_profile::setup_values(
-                current_attrs,
-                self.machine_setup_attrs(current_attrs, is_supermicro_gb300),
-                &self.s.bios_profile_values(bios_profiles, selected_profile),
-            );
+            let bios_attrs = self.machine_setup_attrs(is_supermicro_gb300).await?;
+            let mut attrs = HashMap::new();
+            attrs.extend(bios_attrs);
             let body = HashMap::from([("Attributes", attrs)]);
             let url = format!("Systems/{}/Bios/Settings", self.s.system_id());
             self.s
@@ -1009,13 +1004,11 @@ impl Bmc {
             });
         }
 
-        let url = format!("Systems/{}/Bios", self.s.system_id());
-        let bios = self.s.bios().await?;
-        let bios_attrs = jsonmap::get_object(&bios, "Attributes", &url)?;
+        let bios = self.s.bios_attributes().await?;
         let is_supermicro_gb300 = self.is_supermicro_gb300().await?;
-        let expected_attrs = self.machine_setup_attrs(bios_attrs, is_supermicro_gb300);
+        let expected_attrs = self.machine_setup_attrs(is_supermicro_gb300).await?;
         for (key, expected) in expected_attrs {
-            let Some(actual) = bios_attrs.get(&key) else {
+            let Some(actual) = bios.get(&key) else {
                 diffs.push(MachineSetupDiff {
                     key: key.to_string(),
                     expected: expected.to_string(),
@@ -1146,22 +1139,24 @@ impl Bmc {
         Ok(log_entries)
     }
 
-    fn machine_setup_attrs(
+    async fn machine_setup_attrs(
         &self,
-        current_attrs: &serde_json::Map<String, serde_json::Value>,
         is_supermicro_gb300: bool,
-    ) -> Vec<(String, serde_json::Value)> {
+    ) -> Result<Vec<(String, serde_json::Value)>, RedfishError> {
         let mut bios_attrs = machine_setup_bios_attrs(is_supermicro_gb300);
+        let current_bios_attributes = self.s.bios_attributes().await?;
 
         // Enable Option ROM so that the DPU will show up in the Host's network devce list
         // Otherwise, we will never see the DPU's Host PF MAC in the boot option list
-        for attribute in current_attrs.keys() {
-            if attribute.contains("Pcie6DisableOptionROM") {
-                bios_attrs.push((attribute.into(), false.into()));
+        if let Some(curr_bios_attributes) = current_bios_attributes.as_object() {
+            for attribute in curr_bios_attributes.keys() {
+                if attribute.contains("Pcie6DisableOptionROM") {
+                    bios_attrs.push((attribute.into(), false.into()));
+                }
             }
         }
 
-        self.s.expected_bios_values(bios_attrs)
+        Ok(bios_attrs)
     }
 
     // get_embedded_uefi_shell_status returns the current status of the EmbeddedUefiShell BIOS attribute.
@@ -1456,47 +1451,6 @@ mod tests {
             supermicro_attrs,
             vec![("SecurityDeviceSupport".into(), "Enabled".into())]
         );
-    }
-
-    #[test]
-    fn machine_setup_prefers_site_values() {
-        let current_attrs = serde_json::json!({
-            "ActiveCores": 144,
-            "EmbeddedUefiShell": "Enabled",
-            "Socket0Pcie6DisableOptionROM": true,
-            "Socket1Pcie6DisableOptionROM": true,
-            "TPM": "Disabled",
-        });
-        let current_attrs = current_attrs.as_object().unwrap();
-        let (s, site_values) = bios_profile::tests::client_with_profile(
-            RedfishVendor::NvidiaGBx00,
-            Some("GB200 NVL"),
-            "GB200_NVL",
-            serde_json::json!({
-                "ActiveCores": 128,
-                "EmbeddedUefiShell": "Enabled",
-                "NotOnThisBios": true,
-                "Socket1Pcie6DisableOptionROM": true,
-            }),
-        );
-        let bmc = Bmc::new(s).unwrap();
-
-        let expected = bmc.machine_setup_attrs(current_attrs, false);
-        let attrs = bios_profile::setup_values(current_attrs, expected.clone(), &site_values);
-
-        assert_eq!(
-            serde_json::to_value(&attrs).unwrap(),
-            serde_json::json!({
-                "ActiveCores": 128,
-                "EmbeddedUefiShell": "Enabled",
-                "Socket0Pcie6DisableOptionROM": false,
-                "Socket1Pcie6DisableOptionROM": true,
-                "TPM": "Enabled",
-            })
-        );
-        for (key, value) in expected {
-            assert_eq!(attrs[&key], value, "{key}");
-        }
     }
 
     #[test]

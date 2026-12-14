@@ -1,0 +1,64 @@
+name: ci-bios-profiles-red
+
+on:
+  push:
+    branches:
+      - ci/bios-profiles-red
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-bios-profiles-red
+  cancel-in-progress: true
+
+env:
+  FEATURE: 5c9ad2ee3188841121401f6e059435426e6832d3
+
+jobs:
+  red:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: rust:1.90.0
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          - old-drivers
+          - supermicro-setup-driver-wins
+          - supermicro-check-ignores-site
+          - gbx00-setup-driver-wins
+          - gbx00-check-ignores-site
+          - dell-check-ignores-site
+          - lookup-ignores-model
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Python dependencies
+        run: |
+          apt-get update
+          apt-get install -y python3-full python3-pip
+
+      - name: Break the code
+        if: matrix.case != 'old-drivers'
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git checkout "$FEATURE" -- src
+          git apply --verbose ".github/red/${{ matrix.case }}.patch"
+          git diff "$FEATURE" -- src
+
+      - name: Expect the new tests to fail
+        run: |
+          set +e
+          cargo test --no-fail-fast -- --test-threads=1 bios_profile machine_setup setup_check 2>&1 | tee test.log
+          grep -E '^test .*FAILED' test.log | awk '{print $2}' | sort -u > failed.txt
+          sort -u ".github/red/${{ matrix.case }}.txt" > expected.txt
+          echo "== failed"; cat failed.txt
+          diff expected.txt failed.txt && echo "RESULT ${{ matrix.case }}: failed exactly the expected tests"

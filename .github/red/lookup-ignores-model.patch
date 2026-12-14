@@ -1,0 +1,12 @@
+diff --git a/src/bios_profile.rs b/src/bios_profile.rs
+index fd976bc5..18c0a077 100644
+--- a/src/bios_profile.rs
++++ b/src/bios_profile.rs
+@@ -43,6 +43,7 @@ pub(crate) fn values_for_model(
+     };
+     models
+         .get(&model_coerce(model))
++        .or_else(|| models.values().next())
+         .and_then(|profiles| profiles.get(&selected_profile))
+         .cloned()
+         .unwrap_or_default()

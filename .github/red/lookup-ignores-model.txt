@@ -1,0 +1,2 @@
+bios_profile::tests::values_for_model_needs_a_matching_vendor_model_and_profile
+supermicro::tests::machine_setup_ignores_the_profile_of_another_model
