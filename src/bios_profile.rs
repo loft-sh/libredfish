@@ -28,6 +28,7 @@ use crate::{
     model::service_root::RedfishVendor, model_coerce, supermicro::bios_attribute_name,
     BiosProfileType, BiosProfileVendor,
 };
+
 pub(crate) fn values_for_model(
     bios_profiles: &BiosProfileVendor,
     vendor: RedfishVendor,
@@ -47,6 +48,7 @@ pub(crate) fn values_for_model(
         .cloned()
         .unwrap_or_default()
 }
+
 pub(crate) fn expected_values(
     driver_values: impl IntoIterator<Item = (String, Value)>,
     site_values: &HashMap<String, Value>,
@@ -59,6 +61,7 @@ pub(crate) fn expected_values(
         })
         .collect()
 }
+
 pub(crate) fn setup_values(
     current_attrs: &Map<String, Value>,
     expected: impl IntoIterator<Item = (String, Value)>,
@@ -87,6 +90,7 @@ pub(crate) fn setup_values(
     }
     values
 }
+
 fn site_value<'a>(site_values: &'a HashMap<String, Value>, key: &str) -> Option<&'a Value> {
     site_values
         .get(key)
@@ -118,6 +122,7 @@ pub(crate) mod tests {
             )]),
         )])
     }
+
     pub(crate) fn client_with_profile(
         vendor: RedfishVendor,
         model: Option<&str>,
