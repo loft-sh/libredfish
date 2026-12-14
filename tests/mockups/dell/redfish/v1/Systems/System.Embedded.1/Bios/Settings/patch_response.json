@@ -1,5 +1,6 @@
 {
-    "match_request_body_contains": "HttpDev1Uri",
+    "match_request_body_contains": ["HttpDev1Uri", "SetBootOrderDis"],
+    "merge_request_body": true,
     "status": 202,
     "headers": {
         "Content-Type": "application/json",

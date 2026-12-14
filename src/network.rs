@@ -20,7 +20,13 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  * DEALINGS IN THE SOFTWARE.
  */
-use std::{borrow::Cow, collections::HashMap, path::Path, sync::OnceLock, time::Duration};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use regex::Regex;
 use reqwest::{
@@ -34,7 +40,10 @@ use tracing::{debug, Instrument};
 
 use crate::model::service_root::RedfishVendor;
 use crate::model::ComputerSystem;
-use crate::{model::InvalidValueError, standard::RedfishStandard, Redfish, RedfishError};
+use crate::{
+    model::InvalidValueError, standard::RedfishStandard, BiosProfileType, BiosProfileVendor,
+    Redfish, RedfishError,
+};
 
 pub const REDFISH_ENDPOINT: &str = "redfish/v1";
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -48,6 +57,8 @@ pub struct RedfishClientPoolBuilder {
     proxy: Option<String>,
     identity: Option<ClientIdentityPem>,
     root_certificates: Vec<Vec<u8>>,
+    bios_profiles: Arc<BiosProfileVendor>,
+    selected_profile: BiosProfileType,
 }
 
 /// A PEM encoded client certificate chain and its private key.
@@ -66,6 +77,8 @@ impl std::fmt::Debug for RedfishClientPoolBuilder {
             .field("proxy", &self.proxy)
             .field("identity", &self.identity.as_ref().map(|_| "[REDACTED]"))
             .field("root_certificates", &self.root_certificates.len())
+            .field("bios_profiles", &self.bios_profiles)
+            .field("selected_profile", &self.selected_profile)
             .finish()
     }
 }
@@ -129,6 +142,16 @@ impl RedfishClientPoolBuilder {
         self
     }
 
+    pub fn bios_profiles(
+        mut self,
+        bios_profiles: BiosProfileVendor,
+        selected_profile: BiosProfileType,
+    ) -> Self {
+        self.bios_profiles = Arc::new(bios_profiles);
+        self.selected_profile = selected_profile;
+        self
+    }
+
     /// Builds a Redfish Client Network Configuration
     pub fn build(&self) -> Result<RedfishClientPool, RedfishError> {
         let mut builder = HttpClientBuilder::new();
@@ -165,6 +188,8 @@ impl RedfishClientPoolBuilder {
         let pool = RedfishClientPool {
             http_client,
             retry_mutations: true,
+            bios_profiles: self.bios_profiles.clone(),
+            selected_profile: self.selected_profile,
         };
 
         Ok(pool)
@@ -214,6 +239,8 @@ impl Default for Endpoint {
 pub struct RedfishClientPool {
     http_client: HttpClient,
     retry_mutations: bool,
+    bios_profiles: Arc<BiosProfileVendor>,
+    selected_profile: BiosProfileType,
 }
 
 impl RedfishClientPool {
@@ -229,8 +256,8 @@ impl RedfishClientPool {
     #[must_use = "create clients from the returned pool to disable mutation retries"]
     pub fn without_mutation_retries(&self) -> Self {
         Self {
-            http_client: self.http_client.clone(),
             retry_mutations: false,
+            ..self.clone()
         }
     }
 
@@ -244,6 +271,8 @@ impl RedfishClientPool {
             proxy: None,
             identity: None,
             root_certificates: Vec::new(),
+            bios_profiles: Arc::default(),
+            selected_profile: BiosProfileType::default(),
         }
     }
 
@@ -373,6 +402,8 @@ impl RedfishClientPool {
                 .map(|m| m.to_string());
             manager_id = manager_from_system.unwrap_or(manager_id);
 
+            s.set_system_model(system_with_bios.as_ref().and_then(|swb| swb.model.clone()));
+
             let system_id = system_with_bios
                 .map(|swb| swb.id.to_owned())
                 .unwrap_or(preferred_system_id.to_owned());
@@ -383,6 +414,7 @@ impl RedfishClientPool {
 
         s.set_manager_id(&manager_id)?;
         s.set_service_root(service_root.clone())?;
+        s.set_bios_profiles(self.bios_profiles.clone(), self.selected_profile);
 
         // Resolve placeholder/ambiguous vendors that can only be settled from
         // fetched resources:

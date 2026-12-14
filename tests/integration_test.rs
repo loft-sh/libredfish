@@ -44,7 +44,8 @@ use libredfish::{
         resource::{IsResource, ResourceCollection},
         Manager,
     },
-    BiosProfileType, Chassis, EthernetInterface, NetworkAdapter, PCIeDevice, Redfish,
+    BiosProfileType, BiosProfileVendor, BootInterfaceRef, Chassis, EthernetInterface,
+    NetworkAdapter, PCIeDevice, Redfish,
 };
 use tracing::debug;
 
@@ -70,6 +71,9 @@ const NVIDIA_GBSWITCH_PORT: &str = "8742";
 const LITEON_POWERSHELF_PORT: &str = "8743";
 const DELTA_POWERSHELF_PORT: &str = "8744";
 const LENOVO_SLOW_PENDING_PATCH_PORT: &str = "8748";
+const SUPERMICRO_BIOS_PROFILE_PORT: &str = "8749";
+const NVIDIA_GB200_BIOS_PROFILE_PORT: &str = "8750";
+const DELL_BIOS_PROFILE_PORT: &str = "8751";
 
 static SETUP: Once = Once::new();
 
@@ -92,6 +96,74 @@ macro_rules! test_vendor_collection_count {
 #[tokio::test]
 async fn test_dell() -> Result<(), anyhow::Error> {
     run_integration_test("dell", DELL_PORT).await
+}
+
+#[tokio::test]
+async fn test_dell_bios_profile() -> anyhow::Result<()> {
+    let _server = run_mockup_server("dell", DELL_BIOS_PROFILE_PORT)?;
+    let boot_interface = Some(BootInterfaceRef::InterfaceId("NIC.Slot.5-1"));
+    let redfish = set_up_with_bios_profile(
+        DELL_BIOS_PROFILE_PORT,
+        boot_interface,
+        RedfishVendor::Dell,
+        "PowerEdge_R750",
+        serde_json::json!({
+            "NotOnThisBios": "Enabled",
+            "ProcCStates": "Enabled",
+            "SriovGlobalEnable": "Disabled",
+        }),
+    )
+    .await?;
+
+    let http = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .build()?;
+    let bios_url = format!(
+        "https://127.0.0.1:{DELL_BIOS_PROFILE_PORT}/redfish/v1/Systems/System.Embedded.1/Bios"
+    );
+    let mut settings: serde_json::Value = http
+        .get(format!("{bios_url}/Settings"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert_eq!(
+        settings["Attributes"],
+        serde_json::json!({
+            "BootSeqRetry": "Enabled",
+            "ConTermType": "Vt100Vt220",
+            "FailSafeBaud": "115200",
+            "HttpDev1EnDis": "Enabled",
+            "HttpDev1Interface": "NIC.Slot.5-1",
+            "HttpDev1TlsMode": "None",
+            "InBandManageabilityInterface": "Disabled",
+            "ProcCStates": "Enabled",
+            "PxeDev1EnDis": "Disabled",
+            "RedirAfterBoot": "Enabled",
+            "SerialComm": "OnConRedir",
+            "SerialPortAddress": "Com1",
+            "SetBootOrderDis": "",
+            "SetBootOrderEn": "NIC.Slot.5-1",
+            "SriovGlobalEnable": "Disabled",
+            "Tpm2Algorithm": "SHA256",
+            "Tpm2Hierarchy": "Clear",
+            "TpmSecurity": "On",
+            "UefiVariableAccess": "Standard",
+        })
+    );
+    for name in ["NotOnThisBios", "ProcCStates", "SriovGlobalEnable"] {
+        assert!(settings.get(name).is_none(), "{name}");
+    }
+
+    settings["Attributes"]["Tpm2Hierarchy"] = "Enabled".into();
+    http.patch(&bios_url)
+        .json(&serde_json::json!({"Attributes": settings["Attributes"]}))
+        .send()
+        .await?
+        .error_for_status()?;
+    assert!(redfish.is_bios_setup(boot_interface).await?);
+    Ok(())
 }
 
 #[tokio::test]
@@ -177,8 +249,104 @@ async fn test_supermicro() -> Result<(), anyhow::Error> {
 }
 
 #[tokio::test]
+async fn test_supermicro_bios_profile() -> anyhow::Result<()> {
+    let _server = run_mockup_server("supermicro", SUPERMICRO_BIOS_PROFILE_PORT)?;
+    let redfish = set_up_with_bios_profile(
+        SUPERMICRO_BIOS_PROFILE_PORT,
+        None,
+        RedfishVendor::Supermicro,
+        "SYS-821GE-TNHR",
+        serde_json::json!({
+            "NUMA": "Disabled",
+            "NotOnThisBios": "Enabled",
+            "TXTSupport": "Disabled",
+        }),
+    )
+    .await?;
+
+    let pending = redfish.pending().await?;
+    let status = redfish.machine_setup_status(None).await?;
+    assert_eq!(pending["NUMA_003B"], "Disabled");
+    for name in ["NotOnThisBios", "TXTSupport_0062", "TXTSupport_0072"] {
+        assert!(!pending.contains_key(name), "{name}");
+        assert!(status.diffs.iter().all(|diff| diff.key != name), "{name}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn test_nvidia_gb200() -> Result<(), anyhow::Error> {
     run_integration_test("nvidia_gb200", NVIDIA_GB200_PORT).await
+}
+
+#[tokio::test]
+async fn test_nvidia_gb200_bios_profile() -> anyhow::Result<()> {
+    let _server = run_mockup_server("nvidia_gb200", NVIDIA_GB200_BIOS_PROFILE_PORT)?;
+    reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .build()?
+        .patch(format!(
+            "https://127.0.0.1:{NVIDIA_GB200_BIOS_PROFILE_PORT}/redfish/v1/Systems/System_0"
+        ))
+        .json(&serde_json::json!({"Model": "GB200 NVL"}))
+        .send()
+        .await?
+        .error_for_status()?;
+    let redfish = set_up_with_bios_profile(
+        NVIDIA_GB200_BIOS_PROFILE_PORT,
+        None,
+        RedfishVendor::NvidiaGBx00,
+        "GB200_NVL",
+        serde_json::json!({"ActiveCores": 128, "EmbeddedUefiShell": "Enabled"}),
+    )
+    .await?;
+
+    let pending = redfish.pending().await?;
+    assert_eq!(pending["ActiveCores"], 128);
+    assert_eq!(pending["Socket0Pcie6DisableOptionROM"], false);
+    for diff in redfish.machine_setup_status(None).await?.diffs {
+        assert_ne!(diff.key, "EmbeddedUefiShell");
+    }
+    Ok(())
+}
+
+async fn set_up_with_bios_profile(
+    port: &str,
+    boot_interface: Option<BootInterfaceRef<'_>>,
+    vendor: RedfishVendor,
+    model: &str,
+    site_values: serde_json::Value,
+) -> anyhow::Result<Box<dyn Redfish>> {
+    let bios_profiles: BiosProfileVendor = HashMap::from([(
+        vendor,
+        HashMap::from([(
+            model.to_string(),
+            HashMap::from([(
+                BiosProfileType::Performance,
+                serde_json::from_value(site_values)?,
+            )]),
+        )]),
+    )]);
+    let pool = libredfish::RedfishClientPool::builder()
+        .danger_accept_invalid_certs()
+        .bios_profiles(bios_profiles.clone(), BiosProfileType::Performance)
+        .build()?;
+    let redfish = pool
+        .create_client(libredfish::Endpoint {
+            host: "127.0.0.1".to_string(),
+            port: Some(port.parse()?),
+            ..Default::default()
+        })
+        .await?;
+    redfish
+        .machine_setup(
+            boot_interface,
+            &bios_profiles,
+            BiosProfileType::Performance,
+            &HashMap::new(),
+        )
+        .await?;
+    Ok(redfish)
 }
 
 #[tokio::test]

@@ -20,7 +20,7 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  * DEALINGS IN THE SOFTWARE.
  */
-use std::{collections::HashMap, default, path::Path, time::Duration};
+use std::{collections::HashMap, default, path::Path, sync::Arc, time::Duration};
 
 use reqwest::{header::HeaderName, Method, StatusCode};
 use serde_json::json;
@@ -50,10 +50,10 @@ use crate::model::{sel::LogEntry, ManagerResetType};
 use crate::model::{sel::LogEntryCollection, serial_interface::SerialInterface};
 use crate::model::{storage::Drives, storage::Storage};
 use crate::network::{RedfishHttpClient, REDFISH_ENDPOINT};
-use crate::{jsonmap, BootOptions, Collection, PCIeDevice, RedfishError, Resource};
+use crate::{bios_profile, jsonmap, BootOptions, Collection, PCIeDevice, RedfishError, Resource};
 use crate::{
-    model, BiosProfileType, Boot, BootOverride, EnabledDisabled, JobState, NetworkDeviceFunction,
-    NetworkPort, PowerState, Redfish, RoleId, Status, Systems,
+    model, BiosProfileType, BiosProfileVendor, Boot, BootOverride, EnabledDisabled, JobState,
+    NetworkDeviceFunction, NetworkPort, PowerState, Redfish, RoleId, Status, Systems,
 };
 use crate::{
     model::chassis::{Chassis, NetworkAdapter},
@@ -69,6 +69,9 @@ pub struct RedfishStandard {
     pub vendor: Option<RedfishVendor>,
     manager_id: String,
     system_id: String,
+    system_model: Option<String>,
+    bios_profiles: Arc<BiosProfileVendor>,
+    selected_profile: BiosProfileType,
     service_root: ServiceRoot,
 }
 impl Redfish for RedfishStandard {
@@ -1537,6 +1540,45 @@ impl RedfishStandard {
         Ok(())
     }
 
+    pub(crate) fn set_system_model(&mut self, system_model: Option<String>) {
+        self.system_model = system_model;
+    }
+
+    pub(crate) fn set_bios_profiles(
+        &mut self,
+        bios_profiles: Arc<BiosProfileVendor>,
+        selected_profile: BiosProfileType,
+    ) {
+        self.bios_profiles = bios_profiles;
+        self.selected_profile = selected_profile;
+    }
+
+    pub(crate) fn bios_profile_values(
+        &self,
+        bios_profiles: &BiosProfileVendor,
+        selected_profile: BiosProfileType,
+    ) -> HashMap<String, serde_json::Value> {
+        let Some(vendor) = self.vendor else {
+            return HashMap::new();
+        };
+        bios_profile::values_for_model(
+            bios_profiles,
+            vendor,
+            self.system_model.as_deref(),
+            selected_profile,
+        )
+    }
+
+    pub(crate) fn expected_bios_values(
+        &self,
+        driver_values: impl IntoIterator<Item = (String, serde_json::Value)>,
+    ) -> Vec<(String, serde_json::Value)> {
+        bios_profile::expected_values(
+            driver_values,
+            &self.bios_profile_values(&self.bios_profiles, self.selected_profile),
+        )
+    }
+
     /// Saves the service_root for later use
     pub fn set_service_root(&mut self, service_root: ServiceRoot) -> Result<(), RedfishError> {
         self.service_root = service_root;
@@ -1549,6 +1591,9 @@ impl RedfishStandard {
             client,
             manager_id: "".to_string(),
             system_id: "".to_string(),
+            system_model: None,
+            bios_profiles: Arc::default(),
+            selected_profile: BiosProfileType::default(),
             vendor: None,
             service_root: default::Default::default(),
         }

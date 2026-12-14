@@ -44,6 +44,7 @@ use model::Manager;
 use model::{secure_boot::SecureBoot, BootOption, ComputerSystem, ODataId};
 use serde::{Deserialize, Serialize};
 mod ami;
+mod bios_profile;
 mod dell;
 mod error;
 mod giga_computing_ami;
