@@ -58,7 +58,7 @@ jobs:
         run: |
           set +e
           cargo test --no-fail-fast -- --test-threads=1 bios_profile machine_setup setup_check 2>&1 | tee test.log
-          grep -E '^test .*FAILED' test.log | awk '{print $2}' | sort -u > failed.txt
+          sed -nE 's/^---- (.+) stdout ----$/\1/p' test.log | sort -u > failed.txt
           sort -u ".github/red/${{ matrix.case }}.txt" > expected.txt
           echo "== failed"; cat failed.txt
           diff expected.txt failed.txt && echo "RESULT ${{ matrix.case }}: failed exactly the expected tests"
