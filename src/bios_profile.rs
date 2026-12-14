@@ -28,9 +28,6 @@ use crate::{
     model::service_root::RedfishVendor, model_coerce, supermicro::bios_attribute_name,
     BiosProfileType, BiosProfileVendor,
 };
-
-/// The site's BIOS values for a server model and the selected profile. A
-/// server that reports no model gets none.
 pub(crate) fn values_for_model(
     bios_profiles: &BiosProfileVendor,
     vendor: RedfishVendor,
@@ -50,11 +47,8 @@ pub(crate) fn values_for_model(
         .cloned()
         .unwrap_or_default()
 }
-
-/// The driver's BIOS values, each replaced by the site's value for the same
-/// attribute. The setup check compares these.
 pub(crate) fn expected_values(
-    driver_values: Vec<(String, Value)>,
+    driver_values: impl IntoIterator<Item = (String, Value)>,
     site_values: &HashMap<String, Value>,
 ) -> Vec<(String, Value)> {
     driver_values
@@ -65,13 +59,9 @@ pub(crate) fn expected_values(
         })
         .collect()
 }
-
-/// The BIOS values machine setup writes: the site's values for attributes this
-/// BIOS has, and the `expected` ones. `expected` wins, so setup never writes a
-/// value that its check rejects.
 pub(crate) fn setup_values(
     current_attrs: &Map<String, Value>,
-    expected: Vec<(String, Value)>,
+    expected: impl IntoIterator<Item = (String, Value)>,
     site_values: &HashMap<String, Value>,
 ) -> HashMap<String, Value> {
     for name in site_values.keys() {
@@ -97,9 +87,6 @@ pub(crate) fn setup_values(
     }
     values
 }
-
-/// The site's value for a BIOS attribute. The exact name wins over the name
-/// without its hex suffix.
 fn site_value<'a>(site_values: &'a HashMap<String, Value>, key: &str) -> Option<&'a Value> {
     site_values
         .get(key)
@@ -131,9 +118,6 @@ pub(crate) mod tests {
             )]),
         )])
     }
-
-    /// A client for a server of `model`, with the values its site sets. The
-    /// site's profile is for `profile_model`.
     pub(crate) fn client_with_profile(
         vendor: RedfishVendor,
         model: Option<&str>,

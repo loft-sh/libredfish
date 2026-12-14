@@ -734,6 +734,11 @@ class RfMockupServer(BaseHTTPRequestHandler):
                     raw_body = json.dumps(data_received)
                     use_canned = any(n in raw_body for n in needles)
                 if use_canned:
+                    if canned.get("merge_request_body"):
+                        fpath = self.construct_path(self.path, "index.json")
+                        _, payload = self.get_cached_link(fpath)
+                        dict_merge(payload, data_received)
+                        self.patchedLinks[fpath] = payload
                     self.send_response_file(patch_response_fpath)
                     return
 

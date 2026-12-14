@@ -142,12 +142,6 @@ impl RedfishClientPoolBuilder {
         self
     }
 
-    /// Makes [`Redfish::is_bios_setup`] and [`Redfish::machine_setup_status`]
-    /// expect the site's BIOS values where they replace the driver's own.
-    ///
-    /// Pass the same profiles as to [`Redfish::machine_setup`]. Without them
-    /// the checks know only the driver's values, so Supermicro and GBx00
-    /// machine setup keeps those.
     pub fn bios_profiles(
         mut self,
         bios_profiles: BiosProfileVendor,

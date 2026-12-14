@@ -1483,7 +1483,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// A Supermicro client and its site's BIOS values for `model`.
     fn bmc_with_profile(
         model: &str,
         site_values: serde_json::Value,

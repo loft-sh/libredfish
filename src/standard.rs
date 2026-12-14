@@ -1540,12 +1540,10 @@ impl RedfishStandard {
         Ok(())
     }
 
-    /// Needed to find this server's BIOS profile
     pub(crate) fn set_system_model(&mut self, system_model: Option<String>) {
         self.system_model = system_model;
     }
 
-    /// Saves the site's BIOS profiles for the setup check
     pub(crate) fn set_bios_profiles(
         &mut self,
         bios_profiles: Arc<BiosProfileVendor>,
@@ -1555,7 +1553,6 @@ impl RedfishStandard {
         self.selected_profile = selected_profile;
     }
 
-    /// The BIOS values `bios_profiles` sets on this server
     pub(crate) fn bios_profile_values(
         &self,
         bios_profiles: &BiosProfileVendor,
@@ -1572,11 +1569,9 @@ impl RedfishStandard {
         )
     }
 
-    /// The BIOS values machine setup must reach: the driver's, or the site's
-    /// where the saved BIOS profiles set the same attribute
     pub(crate) fn expected_bios_values(
         &self,
-        driver_values: Vec<(String, serde_json::Value)>,
+        driver_values: impl IntoIterator<Item = (String, serde_json::Value)>,
     ) -> Vec<(String, serde_json::Value)> {
         bios_profile::expected_values(
             driver_values,
