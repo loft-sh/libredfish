@@ -1300,8 +1300,26 @@ impl Redfish for RedfishStandard {
     ) -> crate::RedfishFuture<'a, Result<ComponentIntegrities, RedfishError>> {
         Box::pin(async move {
             let url = "ComponentIntegrity?$expand=.($levels=1)";
-            let (_status_code, body) = self.client.get(url).await?;
-            Ok(body)
+            let (_status_code, body): (_, serde_json::Value) = self.client.get(url).await?;
+            let mut collection = body;
+            let stubs = model::component_integrity::unexpanded_members(&collection);
+            if let Some(members) = collection
+                .get_mut("Members")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for (index, path) in stubs {
+                    let (_status_code, member): (_, serde_json::Value) =
+                        self.client.get(&path).await?;
+                    members[index] = member;
+                }
+            }
+            serde_json::from_value(collection.clone()).map_err(|e| {
+                RedfishError::JsonDeserializeError {
+                    url: url.to_string(),
+                    body: collection.to_string(),
+                    source: e,
+                }
+            })
         })
     }
 
