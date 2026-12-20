@@ -164,3 +164,79 @@ async fn reset_secure_boot_keys_is_not_supported_by_default() {
         Err(RedfishError::NotSupported(_))
     ));
 }
+
+const OWNER: &str = "4c6f6674-6973-7642-6f6f-74536f776e72";
+
+#[tokio::test]
+async fn add_secure_boot_certificate_with_owner_posts_uefi_signature_owner() {
+    for database in ["db", "KEK", "PK"] {
+        let path =
+            format!("Systems/System_0/SecureBoot/SecureBootDatabases/{database}/Certificates");
+        let (bmc, server) = client(
+            path.clone(),
+            json!({
+                "CertificateString": PEM,
+                "CertificateType": "PEM",
+                "UefiSignatureOwner": OWNER,
+            }),
+            201,
+            json!({
+                "@odata.id": format!("/redfish/v1/{path}/1"),
+                "@odata.type": "#Certificate.v1_7_0.Certificate",
+                "Id": "1",
+            }),
+        )
+        .await;
+        let created = bmc
+            .add_secure_boot_certificate_with_owner(PEM, database, OWNER)
+            .await
+            .unwrap();
+        assert_eq!(created.id, "1");
+        finish(server).await;
+    }
+}
+
+#[tokio::test]
+async fn add_secure_boot_certificate_with_owner_accepts_empty_response() {
+    let (bmc, server) = client(
+        "Systems/System_0/SecureBoot/SecureBootDatabases/db/Certificates".to_string(),
+        json!({
+            "CertificateString": PEM,
+            "CertificateType": "PEM",
+            "UefiSignatureOwner": OWNER,
+        }),
+        204,
+        Value::Null,
+    )
+    .await;
+    bmc.add_secure_boot_certificate_with_owner(PEM, "db", OWNER)
+        .await
+        .unwrap();
+    finish(server).await;
+}
+
+#[tokio::test]
+async fn add_secure_boot_certificate_with_owner_rejects_invalid_guid() {
+    let pool = RedfishClientPool::builder().build().unwrap();
+    let standard = pool
+        .create_standard_client(Endpoint {
+            host: "127.0.0.1".into(),
+            port: Some(1),
+            ..Default::default()
+        })
+        .unwrap();
+    let bmc = Bmc::new(*standard).unwrap();
+    for owner in [
+        "",
+        "4c6f6674697376426f6f74536f776e72",
+        "4c6f6674-6973-7642-6f6f-74536f776e7",
+        "4c6f6674-6973-7642-6f6f-74536f776e7g",
+        "{4c6f6674-6973-7642-6f6f-74536f776e72}",
+    ] {
+        assert!(matches!(
+            bmc.add_secure_boot_certificate_with_owner(PEM, "db", owner)
+                .await,
+            Err(RedfishError::GenericError { .. })
+        ));
+    }
+}

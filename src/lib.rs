@@ -280,6 +280,17 @@ pub trait Redfish: Send + Sync + 'static {
         )
     }
 
+    /// Adds a certificate with an explicit `UefiSignatureOwner` GUID, which some BMCs require.
+    /// The default ignores the owner and calls `add_secure_boot_certificate`.
+    fn add_secure_boot_certificate_with_owner<'a>(
+        &'a self,
+        pem_cert: &'a str,
+        database_id: &'a str,
+        _owner_guid: &'a str,
+    ) -> RedfishFuture<'a, Result<Task, RedfishError>> {
+        self.add_secure_boot_certificate(pem_cert, database_id)
+    }
+
     /// Runs the `SecureBoot.ResetKeys` action. `DeleteAllKeys` returns the firmware to SetupMode.
     /// Not supported by default; vendors opt in because the action wipes enrolled keys.
     fn reset_secure_boot_keys<'a>(
