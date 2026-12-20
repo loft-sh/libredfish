@@ -391,6 +391,16 @@ impl Redfish for Bmc {
         self.s.reset_secure_boot_keys(reset_type)
     }
 
+    fn add_secure_boot_certificate_with_owner<'a>(
+        &'a self,
+        pem_cert: &'a str,
+        database_id: &'a str,
+        owner_guid: &'a str,
+    ) -> crate::RedfishFuture<'a, Result<crate::model::task::Task, RedfishError>> {
+        self.s
+            .add_secure_boot_certificate_with_owner(pem_cert, database_id, owner_guid)
+    }
+
     /// AMI BMCs are assumed to only accept `ForceRestart` for `Manager.Reset`
     /// (per the AMI support work, #34). `None` defaults to `ForceRestart`; an
     /// explicit non-`ForceRestart` `reset_type` is rejected rather than

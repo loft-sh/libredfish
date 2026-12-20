@@ -843,6 +843,62 @@ impl Redfish for RedfishStandard {
         })
     }
 
+    fn add_secure_boot_certificate_with_owner<'a>(
+        &'a self,
+        pem_cert: &'a str,
+        database_id: &'a str,
+        owner_guid: &'a str,
+    ) -> crate::RedfishFuture<'a, Result<Task, RedfishError>> {
+        Box::pin(async move {
+            if !is_canonical_guid(owner_guid) {
+                return Err(RedfishError::GenericError {
+                    error: format!("invalid UefiSignatureOwner GUID {owner_guid:?}"),
+                });
+            }
+            let data = HashMap::from([
+                ("CertificateString", pem_cert),
+                ("CertificateType", "PEM"),
+                ("UefiSignatureOwner", owner_guid),
+            ]);
+            let url = format!(
+                "Systems/{}/SecureBoot/SecureBootDatabases/{}/Certificates",
+                self.system_id(),
+                database_id
+            );
+            let (_status_code, resp_opt, resp_headers) = self
+                .client
+                .req::<Task, _>(Method::POST, &url, Some(data), None, None, Vec::new())
+                .await?;
+            if let Some(response_body) = resp_opt {
+                return Ok(response_body);
+            }
+            let location = resp_headers
+                .as_ref()
+                .and_then(|h| h.get(reqwest::header::LOCATION))
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            Ok(Task {
+                odata: crate::model::ODataLinks {
+                    odata_id: location.clone(),
+                    ..Default::default()
+                },
+                id: location
+                    .trim_end_matches('/')
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+                messages: Vec::new(),
+                name: None,
+                task_state: None,
+                task_status: None,
+                task_monitor: None,
+                percent_complete: None,
+            })
+        })
+    }
+
     fn reset_secure_boot_keys<'a>(
         &'a self,
         reset_type: SecureBootResetKeysType,
@@ -2036,4 +2092,13 @@ fn attr_diff(
         .filter(|(k, v)| r.get(k) != Some(v))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
+}
+
+fn is_canonical_guid(value: &str) -> bool {
+    let groups: Vec<&str> = value.split('-').collect();
+    groups.len() == 5
+        && groups
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(g, len)| g.len() == len && g.bytes().all(|b| b.is_ascii_hexdigit()))
 }
