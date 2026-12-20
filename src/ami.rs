@@ -55,6 +55,22 @@ fn is_gb300(vendor: Option<RedfishVendor>) -> bool {
     )
 }
 
+/// Dell GB300 BMCs expose the GPU roots of trust as `HGX_IRoT_GPU_N` and the GPU firmware as
+/// `HGX_FW_GPU_N`, the same naming as GB200. Other AMI boards keep the standard behavior.
+fn gpu_firmware_id_for_component(
+    vendor: Option<RedfishVendor>,
+    component_integrity_id: &str,
+) -> Option<String> {
+    if vendor != Some(RedfishVendor::DellGB300) {
+        return None;
+    }
+    let gpu = component_integrity_id.strip_prefix("HGX_IRoT_GPU_")?;
+    if gpu.is_empty() || !gpu.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(format!("HGX_FW_GPU_{gpu}"))
+}
+
 /// Build a lockdown `Status` from the fully-locked / fully-unlocked booleans,
 /// defaulting to `Partial` when the readout is neither.
 fn lockdown_status_from(message: String, is_locked: bool, is_unlocked: bool) -> Status {
@@ -314,6 +330,24 @@ impl Bmc {
 impl Redfish for Bmc {
     fn std_redfish(&self) -> &RedfishStandard {
         &self.s
+    }
+    fn get_firmware_for_component<'a>(
+        &'a self,
+        component_integrity_id: &'a str,
+    ) -> crate::RedfishFuture<
+        'a,
+        Result<crate::model::software_inventory::SoftwareInventory, RedfishError>,
+    > {
+        Box::pin(async move {
+            match gpu_firmware_id_for_component(self.s.vendor, component_integrity_id) {
+                Some(id) => self.s.get_firmware(&id).await,
+                None => {
+                    self.s
+                        .get_firmware_for_component(component_integrity_id)
+                        .await
+                }
+            }
+        })
     }
     /// AMI BMC requires If-Match header for password changes
     fn change_password_by_id<'a>(
@@ -1260,6 +1294,30 @@ fn extract_ami_task_id(location: Option<&str>, body: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_firmware_id_for_component_maps_dell_gb300_gpus_only() {
+        let dell = Some(RedfishVendor::DellGB300);
+        let cases: &[(Option<RedfishVendor>, &str, Option<&str>)] = &[
+            (dell, "HGX_IRoT_GPU_0", Some("HGX_FW_GPU_0")),
+            (dell, "HGX_IRoT_GPU_3", Some("HGX_FW_GPU_3")),
+            (dell, "HGX_IRoT_GPU_12", Some("HGX_FW_GPU_12")),
+            (dell, "HGX_ERoT_CPU_0", None),
+            (dell, "HGX_ERoT_BMC_0", None),
+            (dell, "TPM_0", None),
+            (dell, "HGX_IRoT_GPU_", None),
+            (dell, "HGX_IRoT_GPU_0x", None),
+            (Some(RedfishVendor::LenovoGB300), "HGX_IRoT_GPU_0", None),
+            (None, "HGX_IRoT_GPU_0", None),
+        ];
+        for (vendor, id, want) in cases {
+            assert_eq!(
+                gpu_firmware_id_for_component(*vendor, id).as_deref(),
+                *want,
+                "{vendor:?} {id}"
+            );
+        }
+    }
 
     const BOOT_INTERFACE_MAC: &str = "B8:E9:24:17:6D:72";
     const TARGET_DISPLAY_NAME: &str =
