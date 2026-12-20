@@ -55,3 +55,17 @@ impl std::fmt::Display for SecureBootMode {
         std::fmt::Debug::fmt(self, f)
     }
 }
+
+/// `ResetKeysType` of the `SecureBoot.ResetKeys` action.
+#[derive(Debug, Serialize, Deserialize, Copy, Clone, Eq, PartialEq)]
+pub enum SecureBootResetKeysType {
+    ResetAllKeysToDefault,
+    DeleteAllKeys,
+    DeletePK,
+}
+
+impl std::fmt::Display for SecureBootResetKeysType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self, f)
+    }
+}
