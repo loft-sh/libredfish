@@ -280,6 +280,19 @@ pub trait Redfish: Send + Sync + 'static {
         )
     }
 
+    /// Runs the `SecureBoot.ResetKeys` action. `DeleteAllKeys` returns the firmware to SetupMode.
+    /// Not supported by default; vendors opt in because the action wipes enrolled keys.
+    fn reset_secure_boot_keys<'a>(
+        &'a self,
+        _reset_type: model::secure_boot::SecureBootResetKeysType,
+    ) -> RedfishFuture<'a, Result<(), RedfishError>> {
+        Box::pin(async move {
+            Err(RedfishError::NotSupported(
+                "reset_secure_boot_keys".to_string(),
+            ))
+        })
+    }
+
     /// Power supplies and voltages metrics
     fn get_power_metrics<'a>(&'a self) -> RedfishFuture<'a, Result<Power, RedfishError>> {
         <standard::RedfishStandard as Redfish>::get_power_metrics(self.std_redfish())

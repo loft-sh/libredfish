@@ -45,7 +45,10 @@ use crate::model::{
     power, thermal, BootOption, ComputerSystem, InvalidValueError, Manager, Managers, ODataId,
 };
 use crate::model::{power::Power, update_service::UpdateService};
-use crate::model::{secure_boot::SecureBoot, sensor::GPUSensors};
+use crate::model::{
+    secure_boot::{SecureBoot, SecureBootResetKeysType},
+    sensor::GPUSensors,
+};
 use crate::model::{sel::LogEntry, ManagerResetType};
 use crate::model::{sel::LogEntryCollection, serial_interface::SerialInterface};
 use crate::model::{storage::Drives, storage::Storage};
@@ -837,6 +840,22 @@ impl Redfish for RedfishStandard {
                 Some(response_body) => Ok(response_body),
                 None => Err(RedfishError::NoContent),
             }
+        })
+    }
+
+    fn reset_secure_boot_keys<'a>(
+        &'a self,
+        reset_type: SecureBootResetKeysType,
+    ) -> crate::RedfishFuture<'a, Result<(), RedfishError>> {
+        Box::pin(async move {
+            let url = format!(
+                "Systems/{}/SecureBoot/Actions/SecureBoot.ResetKeys",
+                self.system_id()
+            );
+            self.client
+                .post(&url, HashMap::from([("ResetKeysType", reset_type)]))
+                .await
+                .map(|_| ())
         })
     }
 

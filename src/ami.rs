@@ -27,6 +27,7 @@ use crate::{
     jsonmap,
     model::{
         boot::{self, BootOverride, BootSourceOverrideEnabled, BootSourceOverrideMode},
+        secure_boot::SecureBootResetKeysType,
         service_root::RedfishVendor,
         update_service::ComponentType,
         BootOption, ComputerSystem, ManagerResetType,
@@ -381,6 +382,13 @@ impl Redfish for Bmc {
             let url = format!("Systems/{}/SecureBoot", self.s.system_id());
             self.s.client.patch_with_if_match(&url, data).await
         })
+    }
+
+    fn reset_secure_boot_keys<'a>(
+        &'a self,
+        reset_type: SecureBootResetKeysType,
+    ) -> crate::RedfishFuture<'a, Result<(), RedfishError>> {
+        self.s.reset_secure_boot_keys(reset_type)
     }
 
     /// AMI BMCs are assumed to only accept `ForceRestart` for `Manager.Reset`
@@ -1290,6 +1298,9 @@ fn extract_ami_task_id(location: Option<&str>, body: &str) -> Option<String> {
 
     location.and_then(last_segment)
 }
+
+#[cfg(test)]
+mod secure_boot_tests;
 
 #[cfg(test)]
 mod tests {
